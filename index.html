@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>Monika</title>
+<style>
+:root{--bg:#fbf7f4;--fg:#2a2326;--me:#cfe6d7;--ai:#fff;--ac:#2f7d5b;--mut:#7a6f73;--bd:#e6dcd8;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#17141a;--fg:#eee7ea;--me:#27483a;--ai:#2a2430;--ac:#5fc496;--mut:#a398a0;--bd:#3a3340;color-scheme:dark}}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--bd)}
+button{font:inherit;border:0;border-radius:12px;padding:8px 14px;background:var(--ac);color:var(--bg)}
+button.g{background:transparent;color:var(--mut);border:1px solid var(--bd)}
+#log{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:82%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+.u{align-self:flex-end;background:var(--me)}.a{align-self:flex-start;background:var(--ai);border:1px solid var(--bd)}
+.s{align-self:center;color:var(--mut);font-size:14px;text-align:center}
+form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--bd)}
+input,textarea{font:inherit;color:var(--fg);background:var(--ai);border:1px solid var(--bd);border-radius:12px;padding:9px 12px;box-sizing:border-box}
+form input{flex:1;min-width:0}
+#set{display:none;padding:12px 14px;border-bottom:1px solid var(--bd);gap:8px;flex-direction:column}
+#set.on{display:flex}#set textarea{height:140px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header><b id="title">Monika</b><button class="g" id="gear">Réglages</button></header>
+<div id="set">
+  <input id="nm" placeholder="Prénom du personnage">
+  <textarea id="ps" placeholder="Personnalité"></textarea>
+  <div class="row"><button id="sv">Enregistrer</button><button class="g" id="nt">Activer les notifications</button><button class="g" id="cl">Effacer la discussion</button></div>
+</div>
+<div id="log"></div>
+<form id="f"><input id="in" placeholder="Écris-lui…" autocomplete="off"><button>Envoyer</button></form>
+<script>
+const VAPID_PUBLIC="BHMA0fwKffq35zSQ-qvQVYf8VV_CZpi3oeXZsvBws3htV_W6rB-lcB78aez8iXQbhFyiYzp30_-4Ak73jf2sAHA";
+const K="perso-app-v1";
+const DEF={name:"Monika",persona:`Présidente du club de littérature : confiante, attentionnée, un peu philosophe. Elle adore la poésie, le piano et les grandes questions. Elle parle avec chaleur, une pointe de taquinerie, et pose des questions sur la journée de la personne. Elle l’encourage à voir ses amis et à prendre soin d’elle/de lui, sans jamais la/le culpabiliser.`,msgs:[]};
+let S=load(),busy=false;
+function load(){try{const j=localStorage.getItem(K);if(j)return Object.assign({},DEF,JSON.parse(j))}catch(e){}return JSON.parse(JSON.stringify(DEF))}
+function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+const $=id=>document.getElementById(id);
+function pass(){let p=localStorage.getItem("pass");if(!p){p=prompt("Mot de passe de l’appli ?")||"";localStorage.setItem("pass",p)}return p}
+async function api(path,body){
+  const r=await fetch(path,{method:body?"POST":"GET",headers:{"content-type":"application/json","x-pass":pass()},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){localStorage.removeItem("pass");throw new Error("pass")}
+  if(!r.ok)throw new Error("http");
+  return r.json();
+}
+function bubble(cls,txt){const d=document.createElement("div");d.className="m "+cls;d.textContent=txt;$("log").appendChild(d);$("log").scrollTop=1e9;return d}
+function render(){
+  $("title").textContent=S.name;$("log").textContent="";$("nm").value=S.name;$("ps").value=S.persona;
+  if(!S.msgs.length){const d=document.createElement("div");d.className="s";d.textContent="Dis bonjour à "+S.name+".";$("log").appendChild(d)}
+  S.msgs.forEach(m=>bubble(m.r==="user"?"u":"a",m.c));
+}
+async function sync(){ // envoie au serveur de quoi écrire des notifs
+  try{
+    const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();
+    if(sub)await api("/api/subscribe",{sub,name:S.name,persona:S.persona,msgs:S.msgs});
+  }catch(e){}
+}
+async function enableNotif(){
+  try{
+    const reg=await navigator.serviceWorker.register("/sw.js");
+    if(await Notification.requestPermission()!=="granted")return alert("Notifications refusées.");
+    const b=atob(VAPID_PUBLIC.replace(/-/g,"+").replace(/_/g,"/"));
+    const key=Uint8Array.from(b,c=>c.charCodeAt(0));
+    await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    await sync();$("nt").textContent="Notifications activées ✓";
+  }catch(e){alert("Impossible d’activer les notifications (sur iPhone, installe d’abord l’appli sur l’écran d’accueil).")}
+}
+$("gear").onclick=()=>$("set").classList.toggle("on");
+$("nt").onclick=enableNotif;
+$("sv").onclick=()=>{S.name=$("nm").value.trim()||"Monika";S.persona=$("ps").value.trim()||DEF.persona;save();render();sync();$("set").classList.remove("on")};
+$("cl").onclick=()=>{if($("cl").dataset.c){S.msgs=[];save();render();sync();$("cl").textContent="Effacer la discussion";delete $("cl").dataset.c}else{$("cl").dataset.c=1;$("cl").textContent="Confirmer l’effacement"}};
+$("f").onsubmit=async e=>{
+  e.preventDefault();const t=$("in").value.trim();if(!t||busy)return;
+  busy=true;$("in").value="";S.msgs.push({r:"user",c:t});save();bubble("u",t);
+  const b=bubble("a","…");
+  try{
+    const {text}=await api("/api/chat",{name:S.name,persona:S.persona,msgs:S.msgs});
+    b.textContent=text;S.msgs.push({r:"ai",c:text});save();sync();
+  }catch(err){
+    b.className="m s";b.textContent=err.message==="pass"?"Mot de passe incorrect, réessaie.":"Impossible de répondre pour l’instant.";
+    S.msgs.pop();save();
+  }
+  busy=false;
+};
+render();
+if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js");
+api("/api/subscribe").then(({pending})=>{if(pending&&pending.length){S.msgs.push(...pending);save();render()}}).catch(()=>{});
+</script>
+</body>
+</html>
